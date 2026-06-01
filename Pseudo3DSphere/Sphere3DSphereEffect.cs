@@ -2,7 +2,10 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.IO;
 using System.Numerics;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using Vortice.DCommon;
 using Vortice.Direct2D1;
 using Vortice.Direct2D1.Effects;
@@ -19,6 +22,47 @@ namespace Pseudo3DSphere
     [VideoEffect("疑似3D球体", ["図形"], ["Sphere"])]
     internal class Sphere3DEffect : VideoEffectBase
     {
+        static Sphere3DEffect()
+        {
+            LoadNativeLibrary();
+        }
+
+        private static void LoadNativeLibrary()
+        {
+            try
+            {
+                var pluginDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+                if (string.IsNullOrEmpty(pluginDir)) return;
+
+                // 実行環境のアーキテクチャを取得 (x64 / x86 / ARM64)
+                string arch = RuntimeInformation.ProcessArchitecture switch
+                {
+                    Architecture.X64 => "win-x64",
+                    Architecture.X86 => "win-x86",
+                    Architecture.Arm64 => "win-arm64",
+                    _ => "win-x64"
+                };
+
+                // runtimesフォルダから正しいアーキテクチャのDLLパスを指定
+                string dllPath = Path.Combine(pluginDir, "runtimes", arch, "native", "libSkiaSharp.dll");
+
+                if (File.Exists(dllPath))
+                {
+                    NativeLibrary.Load(dllPath);
+                }
+                else
+                {
+                    // 以前のバージョンのように直下にある場合のフォールバック
+                    string directPath = Path.Combine(pluginDir, "libSkiaSharp.dll");
+                    if (File.Exists(directPath)) NativeLibrary.Load(directPath);
+                }
+            }
+            catch
+            {
+                // ロードに失敗した場合は無視してSkiaSharp標準の機構に任せる
+            }
+        }
+
         public override string Label => "疑似3D球体"; 
         [Display(GroupName = "テクスチャ", Name = "テクスチャを使用する", Description = "チェックを入れると、元の画像を球体全体にぐるっと貼り付けます。オフにするとベースカラーで塗りつぶされます。")]
         [ToggleSlider]
