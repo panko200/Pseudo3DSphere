@@ -24,96 +24,121 @@ namespace Pseudo3DSphere
     {
         static Sphere3DEffect()
         {
-            LoadNativeLibrary();
+            RegisterSkiaNativeResolver();
         }
 
-        private static void LoadNativeLibrary()
+        private static bool _isResolverRegistered = false;
+
+        private static void RegisterSkiaNativeResolver()
         {
+            if (_isResolverRegistered) return;
+            _isResolverRegistered = true;
+
             try
             {
-                var pluginDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-                if (string.IsNullOrEmpty(pluginDir)) return;
-
-                // 実行環境のアーキテクチャを取得 (x64 / x86 / ARM64)
-                string arch = RuntimeInformation.ProcessArchitecture switch
+                NativeLibrary.SetDllImportResolver(typeof(SKObject).Assembly, (libraryName, assembly, searchPath) =>
                 {
-                    Architecture.X64 => "win-x64",
-                    Architecture.X86 => "win-x86",
-                    Architecture.Arm64 => "win-arm64",
-                    _ => "win-x64"
-                };
+                    if (libraryName == "libSkiaSharp")
+                    {
+                        var pluginDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+                        if (!string.IsNullOrEmpty(pluginDir))
+                        {
+                            string arch = RuntimeInformation.ProcessArchitecture switch
+                            {
+                                Architecture.X64 => "win-x64",
+                                Architecture.X86 => "win-x86",
+                                Architecture.Arm64 => "win-arm64",
+                                _ => "win-x64"
+                            };
 
-                // runtimesフォルダから正しいアーキテクチャのDLLパスを指定
-                string dllPath = Path.Combine(pluginDir, "runtimes", arch, "native", "libSkiaSharp.dll");
+                            string dllPath = Path.Combine(pluginDir, "runtimes", arch, "native", "libSkiaSharp.dll");
+                            if (File.Exists(dllPath) && NativeLibrary.TryLoad(dllPath, out IntPtr handle))
+                            {
+                                return handle;
+                            }
 
-                if (File.Exists(dllPath))
-                {
-                    NativeLibrary.Load(dllPath);
-                }
-                else
-                {
-                    // 以前のバージョンのように直下にある場合のフォールバック
-                    string directPath = Path.Combine(pluginDir, "libSkiaSharp.dll");
-                    if (File.Exists(directPath)) NativeLibrary.Load(directPath);
-                }
+                            string directPath = Path.Combine(pluginDir, "libSkiaSharp.dll");
+                            if (File.Exists(directPath) && NativeLibrary.TryLoad(directPath, out IntPtr handleDirect))
+                            {
+                                return handleDirect;
+                            }
+                        }
+                    }
+                    return IntPtr.Zero;
+                });
             }
             catch
             {
-                // ロードに失敗した場合は無視してSkiaSharp標準の機構に任せる
+                // 無視
             }
         }
 
-        public override string Label => "疑似3D球体"; 
+        public override string Label => "疑似3D球体";
         [Display(GroupName = "テクスチャ", Name = "テクスチャを使用する", Description = "チェックを入れると、元の画像を球体全体にぐるっと貼り付けます。オフにするとベースカラーで塗りつぶされます。")]
         [ToggleSlider]
         public bool UseTexture { get => _useTexture; set => Set(ref _useTexture, value); }
-        private bool _useTexture = true; [
-            Display(GroupName = "テクスチャ", Name = "透過を有効にする", Description = "オフにすると、画像の透明な部分がベースカラーで塗りつぶされ、完全な不透明の球体になります。")]
+        private bool _useTexture = true;
+
+        [Display(GroupName = "テクスチャ", Name = "透過を有効にする", Description = "オフにすると、画像の透明な部分がベースカラーで塗りつぶされ、完全な不透明の球体になります。")]
         [ToggleSlider]
         public bool EnableTextureAlpha { get => _enableTextureAlpha; set => Set(ref _enableTextureAlpha, value); }
-        private bool _enableTextureAlpha = true; 
+        private bool _enableTextureAlpha = true;
+
         [Display(GroupName = "立体化", Name = "ベースカラー", Description = "テクスチャを使用しない場合の基本色です。透過を無効にした際の背景色や、断面のフタもこの色になります。")]
         [ColorPicker]
         public System.Windows.Media.Color BaseColor { get => _baseColor; set => Set(ref _baseColor, value); }
-        private System.Windows.Media.Color _baseColor = System.Windows.Media.Colors.White; 
+        private System.Windows.Media.Color _baseColor = System.Windows.Media.Colors.White;
+
         [Display(GroupName = "描画設定", Name = "背面カリング", Description = "裏側を向いている面を非表示にします。半透明の画像を貼り付ける際に裏側が透けるのが嫌な場合はONにしてください。")]
         [ToggleSlider]
         public bool EnableCulling { get => _enableCulling; set => Set(ref _enableCulling, value); }
-        private bool _enableCulling = false; 
+        private bool _enableCulling = false;
+
         [Display(GroupName = "描画設定", Name = "簡易ライティング", Description = "光を当てて立体感を強調します。テクスチャ使用時も明暗がつきます。")]
         [ToggleSlider]
         public bool EnableLighting { get => _enableLighting; set => Set(ref _enableLighting, value); }
-        private bool _enableLighting = true; 
+        private bool _enableLighting = true;
+
         [Display(GroupName = "球体設定", Name = "半径")]
         [AnimationSlider("F1", "px", 0, 1000)]
-        public Animation SphereRadius { get; } = new Animation(200f, 0, 1000f); 
+        public Animation SphereRadius { get; } = new Animation(200f, 0, 1000f);
+
         [Display(GroupName = "球体設定", Name = "経度分割数", Description = "横方向（ぐるっと1周）の分割数です。")]
         [AnimationSlider("F0", "", 3, 128)]
-        public Animation SphereSlices { get; } = new Animation(32f, 3f, 128f); 
+        public Animation SphereSlices { get; } = new Animation(32f, 3f, 128f);
+
         [Display(GroupName = "球体設定", Name = "緯度分割数", Description = "縦方向（北極から南極）の分割数です。")]
         [AnimationSlider("F0", "", 2, 64)]
-        public Animation SphereStacks { get; } = new Animation(16f, 2f, 64f); 
+        public Animation SphereStacks { get; } = new Animation(16f, 2f, 64f);
+
         [Display(GroupName = "変形 (縦横比)", Name = "Xスケール")]
         [AnimationSlider("F1", "%", 0, 500)]
-        public Animation ScaleX { get; } = new Animation(100f, 0, 500f); 
+        public Animation ScaleX { get; } = new Animation(100f, 0, 500f);
+
         [Display(GroupName = "変形 (縦横比)", Name = "Yスケール")]
         [AnimationSlider("F1", "%", 0, 500)]
         public Animation ScaleY { get; } = new Animation(100f, 0, 500f);
+
         [Display(GroupName = "変形 (縦横比)", Name = "Zスケール")]
         [AnimationSlider("F1", "%", 0, 500)]
         public Animation ScaleZ { get; } = new Animation(100f, 0, 500f);
+
         [Display(GroupName = "クリッピング", Name = "上クリッピング", Description = "上から削る割合を指定します。")]
         [AnimationSlider("F1", "%", 0, 100)]
-        public Animation ClipTop { get; } = new Animation(0f, 0, 100f); 
+        public Animation ClipTop { get; } = new Animation(0f, 0, 100f);
+
         [Display(GroupName = "クリッピング", Name = "下クリッピング", Description = "下から削る割合を指定します。")]
         [AnimationSlider("F1", "%", 0, 100)]
-        public Animation ClipBottom { get; } = new Animation(0f, 0, 100f); 
+        public Animation ClipBottom { get; } = new Animation(0f, 0, 100f);
+
         [Display(GroupName = "クリッピング", Name = "左クリッピング", Description = "左から削る割合を指定します。")]
         [AnimationSlider("F1", "%", 0, 100)]
         public Animation ClipLeft { get; } = new Animation(0f, 0, 100f);
+
         [Display(GroupName = "クリッピング", Name = "右クリッピング", Description = "右から削る割合を指定します。")]
         [AnimationSlider("F1", "%", 0, 100)]
-        public Animation ClipRight { get; } = new Animation(0f, 0, 100f); 
+        public Animation ClipRight { get; } = new Animation(0f, 0, 100f);
+
         [Display(GroupName = "クリッピング", Name = "穴を塞ぐ (フタ)", Description = "クリッピングした際の断面にフタを生成します。")]
         [ToggleSlider]
         public bool CloseHole { get => _closeHole; set => Set(ref _closeHole, value); }
